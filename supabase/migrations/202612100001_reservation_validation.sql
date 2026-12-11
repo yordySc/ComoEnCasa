@@ -47,3 +47,5 @@ for each row execute function public.validate_reservation_capacity_limits();
 
 revoke all on function public.validate_reservation_capacity_limits() from public;
 grant execute on function public.validate_reservation_capacity_limits() to anon, authenticated;
+
+

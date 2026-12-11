@@ -157,6 +157,20 @@ export type Database = {
       }
     }
     Functions: {
+      submit_public_reservation: {
+        Args: {
+          reservation_customer_name: string
+          reservation_customer_phone: string
+          reservation_room_id: string
+          reservation_mode: string
+          reservation_start_date: string
+          reservation_end_date: string
+          reservation_people_count: number
+          reservation_entry_time: string | null
+          reservation_notes: string
+        }
+        Returns: { code: string }[]
+      }
       confirm_reservation: {
         Args: { reservation_id: string }
         Returns: undefined

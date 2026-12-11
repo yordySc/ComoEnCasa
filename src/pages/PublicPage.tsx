@@ -79,23 +79,20 @@ export function PublicPage() {
     if (form.time && (form.time < arrivalMin || form.time > arrivalMax)) return setError(`El horario de llegada debe estar entre ${arrivalMin} y ${arrivalMax}.`)
 
     const reservationEndDate = mode === 'day' ? startDate : endDate
-    const payload = {
-      customer_name: form.name.trim(),
-      customer_phone: form.phone.trim(),
-      room_id: selectedRoom.id,
-      mode,
-      start_date: startDate,
-      end_date: reservationEndDate,
-      people_count: form.people,
-      entry_time: form.time || null,
-      notes: form.notes.trim(),
-      estimated_total: null,
-    }
-
     if (supabase && isSupabaseConfigured) {
-      const result = await supabase.from('reservations').insert(payload).select('code').single()
+      const result = await supabase.rpc('submit_public_reservation', {
+        reservation_customer_name: form.name.trim(),
+        reservation_customer_phone: form.phone.trim(),
+        reservation_room_id: selectedRoom.id,
+        reservation_mode: mode,
+        reservation_start_date: startDate,
+        reservation_end_date: reservationEndDate,
+        reservation_people_count: form.people,
+        reservation_entry_time: form.time || null,
+        reservation_notes: form.notes.trim(),
+      })
       if (result.error) return setError(result.error.message)
-      const code = result.data?.code ?? 'pendiente'
+      const code = result.data?.[0]?.code ?? 'pendiente'
       const message = `Hola, quiero solicitar una reserva en Como en Casa. Código: ${code}. Ambiente: ${selectedRoom.name}. Modalidad: ${mode === 'stay' ? 'estadía' : 'área social'}. Fecha: ${startDate}${mode === 'stay' ? ` hasta ${endDate}` : ''}. Personas: ${form.people}. Nombre: ${form.name.trim()}. Teléfono: ${form.phone.trim()}.`
       window.open(`https://wa.me/59176836775?text=${encodeURIComponent(message)}`, '_blank', 'noopener,noreferrer')
       setSubmitted(true)
