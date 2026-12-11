@@ -23,6 +23,7 @@ create table public.rooms (
   name text not null,
   description text not null default '',
   location text not null default '',
+  rules text not null default '',
   capacity_min integer not null default 1 check (capacity_min > 0),
   capacity_max integer not null default 1 check (capacity_max >= capacity_min),
   day_capacity_min integer check (day_capacity_min is null or day_capacity_min > 0),
@@ -171,6 +172,18 @@ create table public.business_settings (
   id integer primary key default 1 check (id = 1),
   whatsapp_number text not null default '',
   address text not null default '',
+  day_start_time time not null default '08:00',
+  day_end_time time not null default '22:00',
+  day_base_hours integer not null default 4,
+  day_base_price numeric(10,2) not null default 500,
+  day_extra_hour_price numeric(10,2) not null default 50,
+  cleaning_fee numeric(10,2) not null default 150,
+  guarantee_amount numeric(10,2) not null default 500,
+  advance_percentage numeric(5,2) not null default 50,
+  advance_min_hours integer not null default 24,
+  advance_non_refundable boolean not null default true,
+  request_message_note text not null default '',
+  request_message_template text not null default '',
   updated_at timestamptz not null default now()
 );
 
@@ -441,7 +454,7 @@ values
   ('garzonier', 'Garzonier', 'Un espacio acogedor para descansar con comodidad.', 1, 3, null, null, array['stay'], array[]::text[], '{"stay_per_person":{}}'),
   ('monoambiente', 'Monoambiente', 'Un ambiente práctico y privado para tu estadía.', 1, 3, null, null, array['stay'], array[]::text[], '{"stay_per_person":{}}'),
   ('departamento', 'Departamento', 'Un departamento amplio para disfrutar como en casa.', 1, 3, null, null, array['stay'], array[]::text[], '{"stay_per_person":{}}'),
-  ('casa', 'Casa', 'Una casa espaciosa para compartir momentos especiales.', 1, 10, 20, 25, array['stay', 'day'], array[]::text[], '{"stay_per_person":{},"day_rate_type":"flat"}'),
-  ('quincho', 'Quincho', 'Un espacio social ideal para reuniones y celebraciones.', 1, 25, 20, 25, array['day'], array[]::text[], '{"day_rate_type":"person"}'),
-  ('piscina', 'Piscina', 'Disfruta un día recreativo en un ambiente al aire libre.', 1, 25, 20, 25, array['day'], array[]::text[], '{"day_rate_type":"person"}')
+  ('casa', 'Casa', 'Una casa espaciosa para compartir momentos especiales.', 3, 25, 3, 25, array['stay', 'day'], array[]::text[], '{"stay_per_person":{},"day_rate_type":"flat"}'),
+  ('quincho', 'Quincho', 'Un espacio social ideal para reuniones y celebraciones.', 3, 25, 3, 25, array['day'], array[]::text[], '{"day_rate_type":"person"}'),
+  ('piscina', 'Piscina', 'Disfruta un día recreativo en un ambiente al aire libre.', 3, 25, 3, 25, array['day'], array[]::text[], '{"day_rate_type":"person"}')
 on conflict (slug) do nothing;

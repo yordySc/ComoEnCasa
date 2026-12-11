@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Fragment } from 'react'
 import type { ReactNode } from 'react'
@@ -48,6 +48,7 @@ type RoomForm = {
   name: string
   description: string
   location: string
+  rules: string
   capacityMin: string
   capacityMax: string
   dayCapacityMin: string
@@ -62,6 +63,27 @@ type RoomForm = {
   dayPerPerson: string
   dayFlat: string
 }
+const defaultRequestMessageTemplate = [
+  '*COMO EN CASA*',
+  '*NUEVA SOLICITUD DE RESERVA*',
+  '------------------------------',
+  '*CÓDIGO:* {{codigo}}',
+  '*AMBIENTE:* {{ambiente}}',
+  '*MODALIDAD:* {{modalidad}}',
+  '*UBICACIÓN EN GOOGLE MAPS:*',
+  '{{ubicacion}}',
+  '*FECHAS:* {{fechas}}',
+  '*PERSONAS:* {{personas}}',
+  '*HORA APROXIMADA DE LLEGADA:* {{hora}}',
+  '*MONTO ESTIMADO:* {{monto}}',
+  '*DURACIÓN:* {{duracion}}',
+  '*LIMPIEZA:* {{limpieza}}',
+  '*NOMBRE:* {{nombre}}',
+  '*TELÉFONO:* {{telefono}}',
+  '*NOTAS:* {{notas}}',
+  '*REGLAS:* {{reglas}}',
+  '*IMPORTANTE:* Esta solicitud queda pendiente de revisión. La reserva solo se confirma cuando la propietaria la aprueba.',
+].join('\n')
 
 const blankRoom: RoomForm = {
   id: '',
@@ -69,6 +91,7 @@ const blankRoom: RoomForm = {
   name: '',
   description: '',
   location: '',
+  rules: '',
   capacityMin: '1',
   capacityMax: '3',
   dayCapacityMin: '20',
@@ -178,6 +201,7 @@ function roomToForm(room: Room): RoomForm {
     name: room.name,
     description: room.description,
     location: room.location ?? '',
+    rules: room.rules ?? '',
     capacityMin: String(room.capacity_min),
     capacityMax: String(room.capacity_max),
     dayCapacityMin: String(room.day_capacity_min ?? 20),
@@ -188,10 +212,44 @@ function roomToForm(room: Room): RoomForm {
     stayTwo: pricing.stay_per_person?.['2'] == null ? '' : String(pricing.stay_per_person['2']),
     stayThree: pricing.stay_per_person?.['3'] == null ? '' : String(pricing.stay_per_person['3']),
     stayExtra: pricing.stay_extra_person == null ? '' : String(pricing.stay_extra_person),
-    dayRateType: pricing.day_rate_type ?? 'person',
+    dayRateType: /quincho|piscina/i.test(`${room.slug} ${room.name}`) ? 'flat' : pricing.day_rate_type ?? 'person',
     dayPerPerson: pricing.day_per_person == null ? '' : String(pricing.day_per_person),
     dayFlat: pricing.day_flat == null ? '' : String(pricing.day_flat),
   }
+}
+
+function MessageTemplateEditor({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+  const editorRef = useRef<HTMLTextAreaElement>(null)
+  function insertFormat(before: string, after = before, fallback = 'texto') {
+    const editor = editorRef.current
+    if (!editor) return
+    const start = editor.selectionStart
+    const end = editor.selectionEnd
+    const selected = value.slice(start, end) || fallback
+    const next = `${value.slice(0, start)}${before}${selected}${after}${value.slice(end)}`
+    onChange(next)
+    window.requestAnimationFrame(() => {
+      editor.focus()
+      const cursor = start + before.length + selected.length + after.length
+      editor.setSelectionRange(cursor, cursor)
+    })
+  }
+  const previewHtml = value.replace(/[&<>]/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[character] ?? character)).replace(/\*([^*\n]+)\*/g, '<strong>$1</strong>').replace(/_([^_\n]+)_/g, '<em>$1</em>').replace(/~([^~\n]+)~/g, '<s>$1</s>')
+  return <div className="mt-2 overflow-hidden rounded-2xl border border-[#e8deeb] bg-white shadow-sm">
+    <div className="flex flex-wrap items-center gap-1 border-b border-[#eee5f0] bg-[#fcf8fd] p-2">
+      <span className="mr-2 px-2 text-[11px] font-bold uppercase tracking-wider text-[#817586]">Formato</span>
+      <button type="button" title="Negrita" onClick={() => insertFormat('*')} className="rounded-lg px-3 py-1.5 text-sm font-black text-[#693879] hover:bg-[#eadcf0]">B</button>
+      <button type="button" title="Cursiva" onClick={() => insertFormat('_')} className="rounded-lg px-3 py-1.5 text-sm italic text-[#693879] hover:bg-[#eadcf0]">I</button>
+      <button type="button" title="Tachado" onClick={() => insertFormat('~')} className="rounded-lg px-3 py-1.5 text-sm line-through text-[#693879] hover:bg-[#eadcf0]">S</button>
+      <button type="button" title="Separador" onClick={() => insertFormat('', '', '\n────────────────────\n')} className="rounded-lg px-3 py-1.5 text-sm text-[#693879] hover:bg-[#eadcf0]">―</button>
+      <span className="ml-auto px-2 text-[11px] text-[#9b8da0]">Se enviará con formato de WhatsApp</span>
+    </div>
+    <textarea ref={editorRef} rows={15} value={value} onChange={(event) => onChange(event.target.value)} placeholder={'*COMO EN CASA*\n*NUEVA SOLICITUD DE RESERVA*\n\n*CÓDIGO:* {{codigo}}'} className="w-full resize-y border-0 px-4 py-3 font-mono text-xs leading-6 text-[#34263b] outline-none" />
+    <div className="border-t border-[#eee5f0] bg-[#fffafd] px-4 py-3">
+      <p className="mb-2 text-[11px] font-bold uppercase tracking-wider text-[#9b8da0]">Vista previa</p>
+      <div className="whitespace-pre-wrap rounded-xl bg-[#e9f7df] px-3 py-2.5 text-xs leading-5 text-[#263522]" dangerouslySetInnerHTML={{ __html: previewHtml || 'Escribe aquí el mensaje que recibirá la propietaria.' }} />
+    </div>
+  </div>
 }
 
 export function AdminPage() {
@@ -214,6 +272,18 @@ export function AdminPage() {
     id: 1,
     whatsapp_number: '',
     address: '',
+    day_start_time: '08:00',
+    day_end_time: '22:00',
+    day_base_hours: 4,
+    day_base_price: 500,
+    day_extra_hour_price: 50,
+    cleaning_fee: 150,
+    guarantee_amount: 500,
+    advance_percentage: 50,
+    advance_min_hours: 24,
+    advance_non_refundable: true,
+    request_message_note: '',
+    request_message_template: defaultRequestMessageTemplate,
     updated_at: '',
   })
   const [loadError, setLoadError] = useState('')
@@ -306,7 +376,10 @@ export function AdminPage() {
         setPhotos(photoResult.data ?? [])
         setReservations(reservationResult.data ?? [])
         setBlocks(blockResult.data ?? [])
-        if (settingsResult.data) setSettings(settingsResult.data)
+        if (settingsResult.data) {
+          const loadedSettings = settingsResult.data
+          setSettings((current) => ({ ...current, ...loadedSettings, request_message_template: loadedSettings.request_message_template || defaultRequestMessageTemplate }))
+        }
         setLoadError('')
       }
     }
@@ -426,7 +499,7 @@ export function AdminPage() {
     const pricing: RoomPricing = {
       stay_per_person: rates,
       ...(extra != null ? { stay_extra_person: extra } : {}),
-      day_rate_type: form.dayRateType,
+      day_rate_type: /quincho|piscina/i.test(form.name) ? 'flat' : form.dayRateType,
       ...(dayPerPerson != null ? { day_per_person: dayPerPerson } : {}),
       ...(dayFlat != null ? { day_flat: dayFlat } : {}),
     }
@@ -435,6 +508,7 @@ export function AdminPage() {
       name: form.name.trim(),
       description: form.description.trim(),
       location: form.location.trim(),
+      rules: form.rules.trim(),
       capacity_min: Number(form.capacityMin) || 1,
       capacity_max: Number(form.capacityMax) || 1,
       day_capacity_min: form.modes.includes('day') ? Number(form.dayCapacityMin) || 1 : null,
@@ -576,14 +650,33 @@ export function AdminPage() {
     event.preventDefault()
     if (!supabase) return
     setBusy(true)
-    const { error } = await supabase
-      .from('business_settings')
-      .update({
+    const settingsPayload = {
         whatsapp_number: settings.whatsapp_number.trim(),
         address: settings.address.trim(),
+        day_start_time: settings.day_start_time,
+        day_end_time: settings.day_end_time,
+        day_base_hours: Number(settings.day_base_hours) || 4,
+        day_base_price: Number(settings.day_base_price) || 500,
+        day_extra_hour_price: Number(settings.day_extra_hour_price) || 50,
+        cleaning_fee: Number(settings.cleaning_fee) || 0,
+        guarantee_amount: Number(settings.guarantee_amount) || 0,
+        advance_percentage: Number(settings.advance_percentage) || 50,
+        advance_min_hours: Number(settings.advance_min_hours) || 24,
+        advance_non_refundable: settings.advance_non_refundable,
+        request_message_note: settings.request_message_note.trim(),
+        request_message_template: settings.request_message_template.trim(),
         updated_at: new Date().toISOString(),
-      })
-      .eq('id', 1)
+    }
+    let { error } = await supabase.from('business_settings').update(settingsPayload).eq('id', 1)
+    if (error && /request_message_template|request_message_note|schema cache/i.test(error.message)) {
+      const fallback = await supabase.from('business_settings').update({
+        whatsapp_number: settingsPayload.whatsapp_number,
+        address: settingsPayload.address,
+        updated_at: settingsPayload.updated_at,
+      }).eq('id', 1)
+      error = fallback.error
+      if (!error) setLoadError('El número se actualizó. Para guardar también el mensaje y las reglas, aplica la migración 202612110004 en Supabase.')
+    }
     setBusy(false)
     if (error) setLoadError(error.message)
   }
@@ -976,6 +1069,30 @@ export function AdminPage() {
                   className="mt-1.5 w-full rounded-xl border border-[#e8deeb] px-3.5 py-3 outline-none focus:border-[#9b67a7]"
                 />
               </label>
+              <div className="mt-6 rounded-2xl border border-[#eadcdf] bg-[#fcf8fd] p-4">
+                <h3 className="font-semibold text-[#34263b]">Reglas del área social / quinchos</h3>
+                <p className="mt-1 text-xs text-[#817586]">Estos datos se mostrarán al cliente y se usarán para orientar la solicitud.</p>
+                <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                  <label className="text-xs font-semibold text-[#493950]">Horario desde<input type="time" value={settings.day_start_time} onChange={(event) => setSettings({ ...settings, day_start_time: event.target.value })} className="mt-1 w-full rounded-lg border border-[#e8deeb] px-3 py-2 text-sm" /></label>
+                  <label className="text-xs font-semibold text-[#493950]">Horario hasta<input type="time" value={settings.day_end_time} onChange={(event) => setSettings({ ...settings, day_end_time: event.target.value })} className="mt-1 w-full rounded-lg border border-[#e8deeb] px-3 py-2 text-sm" /></label>
+                  <label className="text-xs font-semibold text-[#493950]">Horas base<input type="number" min="1" value={settings.day_base_hours} onChange={(event) => setSettings({ ...settings, day_base_hours: Number(event.target.value) })} className="mt-1 w-full rounded-lg border border-[#e8deeb] px-3 py-2 text-sm" /></label>
+                  <label className="text-xs font-semibold text-[#493950]">Precio base (Bs)<input type="number" min="0" value={settings.day_base_price} onChange={(event) => setSettings({ ...settings, day_base_price: Number(event.target.value) })} className="mt-1 w-full rounded-lg border border-[#e8deeb] px-3 py-2 text-sm" /></label>
+                  <label className="text-xs font-semibold text-[#493950]">Bs por hora adicional<input type="number" min="0" value={settings.day_extra_hour_price} onChange={(event) => setSettings({ ...settings, day_extra_hour_price: Number(event.target.value) })} className="mt-1 w-full rounded-lg border border-[#e8deeb] px-3 py-2 text-sm" /></label>
+                  <label className="text-xs font-semibold text-[#493950]">Servicio de limpieza (Bs)<input type="number" min="0" value={settings.cleaning_fee} onChange={(event) => setSettings({ ...settings, cleaning_fee: Number(event.target.value) })} className="mt-1 w-full rounded-lg border border-[#e8deeb] px-3 py-2 text-sm" /></label>
+                  <label className="text-xs font-semibold text-[#493950]">Garantía (Bs)<input type="number" min="0" value={settings.guarantee_amount} onChange={(event) => setSettings({ ...settings, guarantee_amount: Number(event.target.value) })} className="mt-1 w-full rounded-lg border border-[#e8deeb] px-3 py-2 text-sm" /></label>
+                  <label className="text-xs font-semibold text-[#493950]">Anticipo (%)<input type="number" min="0" max="100" value={settings.advance_percentage} onChange={(event) => setSettings({ ...settings, advance_percentage: Number(event.target.value) })} className="mt-1 w-full rounded-lg border border-[#e8deeb] px-3 py-2 text-sm" /></label>
+                  <label className="text-xs font-semibold text-[#493950]">Anticipación mínima (horas)<input type="number" min="0" value={settings.advance_min_hours} onChange={(event) => setSettings({ ...settings, advance_min_hours: Number(event.target.value) })} className="mt-1 w-full rounded-lg border border-[#e8deeb] px-3 py-2 text-sm" /></label>
+                </div>
+                <label className="mt-3 flex items-center gap-2 text-xs font-semibold text-[#493950]"><input type="checkbox" checked={settings.advance_non_refundable} onChange={(event) => setSettings({ ...settings, advance_non_refundable: event.target.checked })} className="accent-[#693879]" /> El anticipo no es reembolsable</label>
+              </div>
+              <label className="mt-4 block text-sm font-medium text-[#493950]">Mensaje base de la solicitud
+                <MessageTemplateEditor value={settings.request_message_template} onChange={(value) => setSettings({ ...settings, request_message_template: value })} />
+                <textarea rows={15} value={settings.request_message_template} onChange={(event) => setSettings({ ...settings, request_message_template: event.target.value })} placeholder={'*COMO EN CASA*\n*NUEVA SOLICITUD DE RESERVA*\n\n*CÓDIGO:* {{codigo}}'} className="mt-1.5 w-full rounded-xl border border-[#e8deeb] px-3.5 py-3 font-mono text-xs leading-5 outline-none focus:border-[#9b67a7]" />
+                <span className="mt-1 block text-xs font-normal text-[#817586]">Puedes usar: {'{{codigo}}'}, {'{{ambiente}}'}, {'{{modalidad}}'}, {'{{ubicacion}}'}, {'{{fechas}}'}, {'{{personas}}'}, {'{{hora}}'}, {'{{monto}}'}, {'{{duracion}}'}, {'{{limpieza}}'}, {'{{nombre}}'}, {'{{telefono}}'}, {'{{notas}}'} y {'{{reglas}}'}.</span>
+              </label>
+              <label className="mt-4 block text-sm font-medium text-[#493950]">Mensaje adicional de la solicitud (opcional)
+                <textarea rows={3} value={settings.request_message_note} onChange={(event) => setSettings({ ...settings, request_message_note: event.target.value })} placeholder="Ej. Recuerda que la disponibilidad debe ser aprobada." className="mt-1.5 w-full rounded-xl border border-[#e8deeb] px-3.5 py-3 outline-none focus:border-[#9b67a7]" />
+              </label>
               <button type="submit" disabled={busy} className="mt-5 inline-flex items-center gap-2 rounded-full bg-[#693879] px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-60">
                 <Save size={16} /> Guardar datos
               </button>
@@ -1219,6 +1336,7 @@ function RoomEditor({
   onSubmit: (event: FormEvent<HTMLFormElement>) => void
   onClose: () => void
 }) {
+  const isHourlyDayRoom = /quincho|piscina/i.test(form.name)
   function patch(values: Partial<RoomForm>) {
     setForm({ ...form, ...values })
   }
@@ -1286,6 +1404,11 @@ function RoomEditor({
           Características (separadas por coma)
           <input value={form.amenities} onChange={(event) => patch({ amenities: event.target.value })} placeholder="Wi-Fi, cocina equipada, estacionamiento" className="mt-1.5 w-full rounded-xl border border-[#e8deeb] px-3 py-2.5" />
         </label>
+        <label className="text-sm font-medium text-[#493950] sm:col-span-2">
+          Reglas y detalles del ambiente
+          <textarea rows={5} value={form.rules} onChange={(event) => patch({ rules: event.target.value })} placeholder="Ej. Horario de 08:00 a 22:00..." className="mt-1.5 w-full rounded-xl border border-[#e8deeb] px-3 py-2.5" />
+          <span className="mt-1 block text-xs font-normal text-[#817586]">Este texto se puede mostrar al cliente y se incluirá en la solicitud de WhatsApp.</span>
+        </label>
       </div>
       <div className="mt-5 grid gap-5 rounded-2xl bg-[#fbf7fc] p-4 sm:grid-cols-2">
         <fieldset className="space-y-3">
@@ -1314,18 +1437,19 @@ function RoomEditor({
           <legend className="mb-2 flex items-center gap-2 text-sm font-semibold text-[#493950]">
             <CircleDollarSign size={16} className="text-[#9b67a7]" /> Tarifa por jornada (Bs)
           </legend>
-          <select value={form.dayRateType} onChange={(event) => patch({ dayRateType: event.target.value as RoomForm['dayRateType'] })} className="w-full rounded-lg border border-[#e8deeb] bg-white px-3 py-2 text-sm">
+          {isHourlyDayRoom ? <p className="rounded-lg bg-[#fff1e9] p-3 text-xs leading-5 text-[#8f5142]">Este ambiente se cobra por horas, no por persona. Configura aquí el precio base y las horas adicionales en las reglas del negocio.</p> : <select value={form.dayRateType} onChange={(event) => patch({ dayRateType: event.target.value as RoomForm['dayRateType'] })} className="w-full rounded-lg border border-[#e8deeb] bg-white px-3 py-2 text-sm">
             <option value="person">Por persona</option>
             <option value="flat">Por jornada</option>
-          </select>
-          <label className="block text-xs text-[#756a79]">
+          </select>}
+          {!isHourlyDayRoom && <label className="block text-xs text-[#756a79]">
             Precio por persona
             <input type="number" min={0} value={form.dayPerPerson} onChange={(event) => patch({ dayPerPerson: event.target.value })} className="mt-1 w-full rounded-lg border border-[#e8deeb] bg-white px-3 py-2 text-sm" />
-          </label>
+          </label>}
           <label className="block text-xs text-[#756a79]">
-            Precio por jornada
+            {isHourlyDayRoom ? 'Precio base por 4 horas' : 'Precio por jornada'}
             <input type="number" min={0} value={form.dayFlat} onChange={(event) => patch({ dayFlat: event.target.value })} className="mt-1 w-full rounded-lg border border-[#e8deeb] bg-white px-3 py-2 text-sm" />
           </label>
+          {isHourlyDayRoom && <p className="text-[11px] leading-4 text-[#817586]">Las horas 5, 6 y siguientes se calculan con el valor adicional configurado en Configuración del negocio.</p>}
         </fieldset>
       </div>
       <div className="mt-5 flex justify-end gap-2">

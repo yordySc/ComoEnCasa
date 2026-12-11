@@ -16,6 +16,7 @@ export type Room = {
   name: string
   description: string
   location: string
+  rules?: string
   capacity_min: number
   capacity_max: number
   day_capacity_min: number | null
@@ -67,6 +68,18 @@ export type BusinessSettings = {
   id: number
   whatsapp_number: string
   address: string
+  day_start_time: string
+  day_end_time: string
+  day_base_hours: number
+  day_base_price: number
+  day_extra_hour_price: number
+  cleaning_fee: number
+  guarantee_amount: number
+  advance_percentage: number
+  advance_min_hours: number
+  advance_non_refundable: boolean
+  request_message_note: string
+  request_message_template: string
   updated_at: string
 }
 
