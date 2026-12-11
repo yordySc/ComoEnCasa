@@ -22,6 +22,7 @@ create table public.rooms (
   slug text not null unique,
   name text not null,
   description text not null default '',
+  location text not null default '',
   capacity_min integer not null default 1 check (capacity_min > 0),
   capacity_max integer not null default 1 check (capacity_max >= capacity_min),
   day_capacity_min integer check (day_capacity_min is null or day_capacity_min > 0),

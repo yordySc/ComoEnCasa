@@ -7,3 +7,14 @@ body { min-width: 320px; min-height: 100vh; margin: 0; }
 button, a, input, textarea, select { font: inherit; -webkit-tap-highlight-color: transparent; }
 button, a { cursor: pointer; }
 #root { min-height: 100vh; }
+.admin-dark { background:#0e1724 !important; color:#e6edf5 !important; }
+.admin-dark header,.admin-dark main,.admin-dark section,.admin-dark article { border-color:#27364a !important; }
+.admin-dark header,.admin-dark section,.admin-dark article,.admin-dark .bg-white { background:#172333 !important; }
+.admin-dark .bg-\[\#fbf7fc\] { background:#0e1724 !important; }
+.admin-dark [class*="text-\[\#34263b\]"],.admin-dark [class*="text-\[\#493950\]"],.admin-dark [class*="text-\[\#302737\]"] { color:#e6edf5 !important; }
+.admin-dark [class*="text-\[\#817586\]"],.admin-dark [class*="text-\[\#8b7d90\]"] { color:#9eafc2 !important; }
+.admin-dark [class*="text-\[\#756a79\]"],.admin-dark [class*="text-\[\#a095a5\]"] { color:#b5c1d0 !important; }
+.admin-dark [class*="bg-\[\#fbf7fc\]"],.admin-dark [class*="bg-\[\#f8f2fa\]"] { background:#1d2c3e !important; }
+.admin-dark input,.admin-dark textarea,.admin-dark select { border-color:#34475d !important; background:#101b2a !important; color:#e6edf5 !important; }
+.admin-dark .border-\[\#e8deeb\],.admin-dark .border-\[\#eee5f0\],.admin-dark .border-\[\#eae0ed\] { border-color:#2b3d52 !important; }
+.admin-dark .hover\:bg-white:hover { background:#22344a !important; }

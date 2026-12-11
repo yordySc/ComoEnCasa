@@ -15,6 +15,7 @@ export type Room = {
   slug: string
   name: string
   description: string
+  location: string
   capacity_min: number
   capacity_max: number
   day_capacity_min: number | null

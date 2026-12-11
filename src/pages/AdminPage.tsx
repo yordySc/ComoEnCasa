@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { FormEvent } from 'react'
+import { Fragment } from 'react'
 import type { ReactNode } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import {
@@ -10,11 +11,15 @@ import {
   Clock3,
   DoorOpen,
   ImagePlus,
+  LayoutGrid,
+  List,
   LogOut,
   MessageCircle,
+  Moon,
   Plus,
   Save,
   ShieldCheck,
+  Sun,
   Trash2,
   X,
 } from 'lucide-react'
@@ -42,6 +47,7 @@ type RoomForm = {
   active: boolean
   name: string
   description: string
+  location: string
   capacityMin: string
   capacityMax: string
   dayCapacityMin: string
@@ -62,6 +68,7 @@ const blankRoom: RoomForm = {
   active: true,
   name: '',
   description: '',
+  location: '',
   capacityMin: '1',
   capacityMax: '3',
   dayCapacityMin: '20',
@@ -87,7 +94,35 @@ function displayAmount(amount: number | null) {
 }
 
 function formatPhone(phone: string) {
-  return phone.replace(/\D/g, '')
+  const digits = phone.replace(/\D/g, '')
+  return digits.startsWith('591') || digits.length !== 8 ? digits : `591${digits}`
+}
+function confirmationMessage(reservation: Reservation, room?: Room) {
+  const nights = reservation.mode === 'stay' ? nightsBetween(reservation.start_date, reservation.end_date) : 1
+  const dateText = reservation.mode === 'stay'
+    ? `${formatDate(reservation.start_date)} al ${formatDate(reservation.end_date)} (${nights} ${nights === 1 ? 'noche' : 'noches'})`
+    : formatDate(reservation.start_date)
+  const acute = { a: String.fromCodePoint(0xe1), i: String.fromCodePoint(0xed), o: String.fromCodePoint(0xf3), e: String.fromCodePoint(0xe9), u: String.fromCodePoint(0xfa), n: String.fromCodePoint(0xf1) }
+  return [
+    '*COMO EN CASA*',
+    '*RESERVA CONFIRMADA*',
+    '------------------------------',
+    '',
+    `*C${acute.o}digo:* ${reservation.code}`,
+    `*Ambiente:* ${room?.name ?? 'Ambiente'}`,
+    `*Modalidad:* ${reservation.mode === 'stay' ? `Estad${acute.i}a` : `${acute.a}rea social por el d${acute.i}a`}`,
+    `*Fecha:* ${dateText}`,
+    `*Personas:* ${reservation.people_count}`,
+    reservation.entry_time ? `*Ingreso aproximado:* ${reservation.entry_time}` : '',
+    `*Monto:* ${displayAmount(reservation.estimated_total)}`,
+    room?.location ? `*Ubicaci${acute.o}n en Google Maps:*\n${room.location}` : '',
+    '',
+    '*Tu reserva fue aprobada por la propietaria.*',
+    'El horario de ingreso es aproximado y se coordina previamente.',
+    `Si necesitas cambiar alg${acute.u}n dato, resp${acute.o}ndenos por este medio.`,
+    '',
+    `*Gracias por elegir Como en Casa. ${String.fromCodePoint(0xa1)}Te esperamos!*`,
+  ].filter(Boolean).join('\n')
 }
 
 function statusName(status: BookingStatus) {
@@ -142,6 +177,7 @@ function roomToForm(room: Room): RoomForm {
     active: room.active,
     name: room.name,
     description: room.description,
+    location: room.location ?? '',
     capacityMin: String(room.capacity_min),
     capacityMax: String(room.capacity_max),
     dayCapacityMin: String(room.day_capacity_min ?? 20),
@@ -159,8 +195,9 @@ function roomToForm(room: Room): RoomForm {
 }
 
 export function AdminPage() {
+  const [darkMode, setDarkMode] = useState(() => window.localStorage.getItem('como-en-casa-admin-theme') === 'dark')
   const [session, setSession] = useState<Session | null>(null)
-  const [sessionLoading, setSessionLoading] = useState(true)
+  const [sessionLoading, setSessionLoading] = useState(isSupabaseConfigured)
   const [isAdmin, setIsAdmin] = useState(false)
   const [adminCheckedUserId, setAdminCheckedUserId] = useState<string | null>(null)
   const [email, setEmail] = useState('')
@@ -182,15 +219,22 @@ export function AdminPage() {
   const [loadError, setLoadError] = useState('')
   const [busy, setBusy] = useState(false)
   const [filter, setFilter] = useState<StatusFilter>('all')
+  const [reservationView, setReservationView] = useState<'cards' | 'list'>('cards')
+  const [deleteReservationTarget, setDeleteReservationTarget] = useState<Reservation | null>(null)
   const [reservationRoomFilter, setReservationRoomFilter] = useState('all')
   const [reservationDateFilter, setReservationDateFilter] = useState('')
   const [roomForm, setRoomForm] = useState<RoomForm | null>(null)
+  const [photoManagerRoom, setPhotoManagerRoom] = useState<Room | null>(null)
   const [photoFiles, setPhotoFiles] = useState<Record<string, File | undefined>>({})
   const [blockRoomId, setBlockRoomId] = useState('')
   const [blockMode, setBlockMode] = useState<BookingMode>('stay')
   const [blockStart, setBlockStart] = useState('')
   const [blockEnd, setBlockEnd] = useState('')
   const [blockReason, setBlockReason] = useState('')
+
+  useEffect(() => {
+    window.localStorage.setItem('como-en-casa-admin-theme', darkMode ? 'dark' : 'light')
+  }, [darkMode])
 
   useEffect(() => {
     const client = supabase
@@ -204,8 +248,11 @@ export function AdminPage() {
 
     const { data } = client.auth.onAuthStateChange((_event, nextSession) => {
       setSession(nextSession)
-      setIsAdmin(false)
-      setAdminCheckedUserId(null)
+      setSessionLoading(false)
+      if (!nextSession) {
+        setIsAdmin(false)
+        setAdminCheckedUserId(null)
+      }
     })
     return () => data.subscription.unsubscribe()
   }, [])
@@ -352,6 +399,19 @@ export function AdminPage() {
     else setReservations(data ?? [])
   }
 
+  async function deleteReservation(reservation: Reservation) {
+    if (!supabase) return
+    setBusy(true)
+    const { error } = await supabase.from('reservations').delete().eq('id', reservation.id)
+    setBusy(false)
+    if (error) {
+      setLoadError(error.message)
+      return
+    }
+    setReservations((current) => current.filter((item) => item.id !== reservation.id))
+    setDeleteReservationTarget(null)
+  }
+
   function makeRoomPayload(form: RoomForm) {
     const rates: Record<string, number> = {}
     const one = asPositiveNumber(form.stayOne)
@@ -374,6 +434,7 @@ export function AdminPage() {
       slug: slugify(form.name),
       name: form.name.trim(),
       description: form.description.trim(),
+      location: form.location.trim(),
       capacity_min: Number(form.capacityMin) || 1,
       capacity_max: Number(form.capacityMax) || 1,
       day_capacity_min: form.modes.includes('day') ? Number(form.dayCapacityMin) || 1 : null,
@@ -617,7 +678,7 @@ export function AdminPage() {
   }
 
   return (
-    <div className="min-h-screen bg-[#fbf7fc] text-[#302737]">
+    <div className={`admin-shell min-h-screen bg-[#fbf7fc] text-[#302737] ${darkMode ? 'admin-dark' : ''}`}>
       <header className="border-b border-[#eee5f0] bg-white">
         <div className="mx-auto flex max-w-7xl items-center justify-between px-5 py-4 lg:px-8">
           <a href="/" className="flex items-center gap-3">
@@ -631,6 +692,15 @@ export function AdminPage() {
           </a>
           <div className="flex items-center gap-3">
             <span className="hidden text-sm text-[#817586] sm:inline">{session.user.email}</span>
+            <button
+              type="button"
+              onClick={() => setDarkMode((current) => !current)}
+              className="inline-flex items-center gap-2 rounded-full border border-[#e9deec] px-3 py-2 text-sm font-medium text-[#693879] hover:bg-[#f8f2fa]"
+              aria-label={darkMode ? 'Activar modo claro' : 'Activar modo nocturno'}
+            >
+              {darkMode ? <Sun size={16} /> : <Moon size={16} />}
+              <span className="hidden sm:inline">{darkMode ? 'Claro' : 'Nocturno'}</span>
+            </button>
             <button
               type="button"
               onClick={() => void signOut()}
@@ -648,7 +718,7 @@ export function AdminPage() {
             <p className="text-sm font-semibold text-[#a267ac]">GESTIÓN DEL NEGOCIO</p>
             <h1 className="mt-1 text-3xl font-semibold tracking-tight text-[#34263b]">Panel de control</h1>
           </div>
-          <a href="/" target="_blank" rel="noreferrer" className="inline-flex w-fit items-center gap-2 text-sm font-semibold text-[#693879]">
+          <a href="/" target="_blank" rel="noreferrer" className="inline-flex w-fit items-center gap-2 rounded-full bg-[#693879] px-5 py-3 text-sm font-semibold text-white shadow-lg shadow-[#69387933] transition hover:-translate-y-0.5 hover:bg-[#552d63]">
             Ver sitio público <ArrowUpRight size={16} />
           </a>
         </div>
@@ -752,6 +822,7 @@ export function AdminPage() {
               onCreate={(event) => void createBlock(event)}
               onDelete={(id) => void deleteBlock(id)}
             />
+            <AvailabilityOverview rooms={rooms.filter((room) => room.active)} reservations={reservations} blocks={blocks} />
           </section>
         )}
 
@@ -795,10 +866,18 @@ export function AdminPage() {
                   className="ml-2 rounded-xl border border-[#e8deeb] bg-white px-3 py-2"
                 />
               </label>
+              <div className="flex items-center rounded-xl border border-[#e8deeb] bg-white p-1">
+                <button type="button" onClick={() => setReservationView('cards')} className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold ${reservationView === 'cards' ? 'bg-[#693879] text-white' : 'text-[#817586]'}`}>
+                  <LayoutGrid size={15} /> Tarjetas
+                </button>
+                <button type="button" onClick={() => setReservationView('list')} className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold ${reservationView === 'list' ? 'bg-[#693879] text-white' : 'text-[#817586]'}`}>
+                  <List size={15} /> Lista
+                </button>
+              </div>
             </div>
             <div className="mt-5 overflow-hidden rounded-2xl border border-[#eee5f0] bg-white">
               {shownReservations.length ? (
-                <div className="divide-y divide-[#f1eaf2]">
+                <div className={reservationView === 'cards' ? 'grid gap-4 p-4 lg:grid-cols-2' : 'divide-y divide-[#f1eaf2]'}>
                   {shownReservations.map((reservation) => (
                     <ReservationCard
                       key={reservation.id}
@@ -807,6 +886,7 @@ export function AdminPage() {
                       busy={busy}
                       onConfirm={() => void updateReservation(reservation, 'confirmed')}
                       onCancel={() => void updateReservation(reservation, 'cancelled')}
+                      onDelete={() => setDeleteReservationTarget(reservation)}
                     />
                   ))}
                 </div>
@@ -850,6 +930,7 @@ export function AdminPage() {
                   selectedFile={photoFiles[room.id]}
                   busy={busy}
                   onEdit={() => setRoomForm(roomToForm(room))}
+                  onManagePhotos={() => setPhotoManagerRoom(room)}
                   onToggle={() => void toggleRoomActive(room)}
                   onFileChange={(file) => setPhotoFiles((current) => ({ ...current, [room.id]: file }))}
                   onUpload={() => void uploadRoomPhoto(room)}
@@ -857,6 +938,18 @@ export function AdminPage() {
                 />
               ))}
             </div>
+            {photoManagerRoom && (
+              <PhotoGalleryManager
+                room={photoManagerRoom}
+                photos={photos.filter((photo) => photo.room_id === photoManagerRoom.id)}
+                selectedFile={photoFiles[photoManagerRoom.id]}
+                busy={busy}
+                onClose={() => setPhotoManagerRoom(null)}
+                onFileChange={(file) => setPhotoFiles((current) => ({ ...current, [photoManagerRoom.id]: file }))}
+                onUpload={() => void uploadRoomPhoto(photoManagerRoom)}
+                onDeletePhoto={(photo) => void deleteRoomPhoto(photo)}
+              />
+            )}
           </section>
         )}
 
@@ -907,6 +1000,14 @@ export function AdminPage() {
           </section>
         )}
       </main>
+      {deleteReservationTarget && (
+        <ConfirmDeleteModal
+          reservation={deleteReservationTarget}
+          busy={busy}
+          onClose={() => setDeleteReservationTarget(null)}
+          onConfirm={() => void deleteReservation(deleteReservationTarget)}
+        />
+      )}
     </div>
   )
 }
@@ -1002,16 +1103,20 @@ function ReservationCard({
   busy,
   onConfirm,
   onCancel,
+  onDelete,
 }: {
   reservation: Reservation
   room?: Room
   busy: boolean
   onConfirm: () => void
   onCancel: () => void
+  onDelete: () => void
 }) {
-  const message = `Hola ${reservation.customer_name}, te contacto sobre tu solicitud ${reservation.code} en COMO EN CASA.`
+  const message = reservation.status === 'confirmed'
+    ? confirmationMessage(reservation, room)
+    : `Hola ${reservation.customer_name}, te contacto sobre tu solicitud ${reservation.code} en COMO EN CASA. Estoy revisando disponibilidad y te confirmaré cualquier novedad por este medio.`
   return (
-    <article className="p-5 sm:p-6">
+    <article className="rounded-2xl border border-[#eee5f0] bg-white p-5 shadow-sm transition hover:-translate-y-0.5 hover:shadow-lg sm:p-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <div className="flex flex-wrap items-center gap-2">
@@ -1038,7 +1143,7 @@ function ReservationCard({
           rel="noreferrer"
           className="inline-flex items-center gap-2 rounded-full border border-[#e6d9ea] px-4 py-2 text-xs font-semibold text-[#693879] hover:bg-[#f8f2fa]"
         >
-          <MessageCircle size={15} /> Contactar
+          <MessageCircle size={15} /> {reservation.status === 'confirmed' ? 'Enviar confirmación' : 'Contactar'}
         </a>
         {reservation.status === 'pending' && (
           <>
@@ -1055,8 +1160,49 @@ function ReservationCard({
             <X size={15} /> Anular reserva
           </button>
         )}
+        {reservation.status === 'cancelled' && (
+          <button type="button" disabled={busy} onClick={onDelete} className="inline-flex items-center gap-2 rounded-full border border-red-200 bg-red-50 px-4 py-2 text-xs font-semibold text-red-700 disabled:opacity-50">
+            <Trash2 size={15} /> Eliminar de la lista
+          </button>
+        )}
       </div>
     </article>
+  )
+}
+
+function ConfirmDeleteModal({
+  reservation,
+  busy,
+  onClose,
+  onConfirm,
+}: {
+  reservation: Reservation
+  busy: boolean
+  onClose: () => void
+  onConfirm: () => void
+}) {
+  return (
+    <div className="fixed inset-0 z-[60] grid place-items-center bg-[#101827cc] p-4" role="dialog" aria-modal="true" aria-labelledby="delete-reservation-title">
+      <div className="w-full max-w-md rounded-3xl border border-red-100 bg-white p-6 shadow-2xl sm:p-8">
+        <div className="mx-auto grid size-14 place-items-center rounded-2xl bg-red-100 text-red-600">
+          <Trash2 size={24} />
+        </div>
+        <h2 id="delete-reservation-title" className="mt-5 text-center text-xl font-semibold text-[#34263b]">¿Eliminar esta solicitud?</h2>
+        <p className="mt-2 text-center text-sm leading-6 text-[#817586]">
+          Se eliminará la solicitud anulada de la lista. Esta acción no se puede deshacer.
+        </p>
+        <div className="mt-6 rounded-2xl bg-[#fbf7fc] p-4 text-center">
+          <p className="font-semibold text-[#493950]">{reservation.customer_name}</p>
+          <p className="mt-1 text-xs text-[#817586]">Código {reservation.code}</p>
+        </div>
+        <div className="mt-6 flex justify-end gap-3">
+          <button type="button" onClick={onClose} className="rounded-full px-4 py-2.5 text-sm font-semibold text-[#756a79] hover:bg-[#f8f2fa]">Conservar</button>
+          <button type="button" disabled={busy} onClick={onConfirm} className="inline-flex items-center gap-2 rounded-full bg-red-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-60">
+            <Trash2 size={16} /> {busy ? 'Eliminando…' : 'Sí, eliminar'}
+          </button>
+        </div>
+      </div>
+    </div>
   )
 }
 
@@ -1095,6 +1241,11 @@ function RoomEditor({
         <label className="text-sm font-medium text-[#493950]">
           Nombre
           <input required value={form.name} onChange={(event) => patch({ name: event.target.value })} className="mt-1.5 w-full rounded-xl border border-[#e8deeb] px-3 py-2.5 outline-none focus:border-[#9b67a7]" />
+        </label>
+        <label className="text-sm font-medium text-[#493950]">
+          Enlace de Google Maps
+          <input type="url" value={form.location} onChange={(event) => patch({ location: event.target.value })} placeholder="https://maps.google.com/..." className="mt-1.5 w-full rounded-xl border border-[#e8deeb] px-3 py-2.5 outline-none focus:border-[#9b67a7]" />
+          <span className="mt-1 block text-xs font-normal text-[#817586]">Pega el enlace de Google Maps. Se mostrará una vista previa al cliente.</span>
         </label>
         <div className="text-sm font-medium text-[#493950]">
           Modalidades
@@ -1187,12 +1338,77 @@ function RoomEditor({
   )
 }
 
+function PhotoGalleryManager({
+  room,
+  photos,
+  selectedFile,
+  busy,
+  onClose,
+  onFileChange,
+  onUpload,
+  onDeletePhoto,
+}: {
+  room: Room
+  photos: RoomPhoto[]
+  selectedFile?: File
+  busy: boolean
+  onClose: () => void
+  onFileChange: (file?: File) => void
+  onUpload: () => void
+  onDeletePhoto: (photo: RoomPhoto) => void
+}) {
+  return (
+    <div className="fixed inset-0 z-50 grid place-items-center bg-[#102b2dcc] p-4" role="dialog" aria-modal="true" aria-label={`Administrar galería de ${room.name}`}>
+      <div className="max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-3xl bg-white p-5 shadow-2xl sm:p-7">
+        <div className="flex items-start justify-between gap-4">
+          <div>
+            <p className="text-xs font-bold uppercase tracking-[0.16em] text-[#a267ac]">Galería de fotos</p>
+            <h2 className="mt-1 text-2xl font-semibold text-[#34263b]">{room.name}</h2>
+            <p className="mt-2 max-w-xl text-sm leading-6 text-[#817586]">
+              Las fotos actuales se conservan tal como están. Desde aquí puedes agregar más fotos a la galería existente.
+            </p>
+          </div>
+          <button type="button" onClick={onClose} className="grid size-10 shrink-0 place-items-center rounded-full border border-[#e8deeb] text-[#693879] hover:bg-[#f8f2fa]" aria-label="Cerrar galería">
+            <X size={18} />
+          </button>
+        </div>
+        <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
+          {photos.map((photo) => (
+            <div key={photo.id} className="group relative aspect-square overflow-hidden rounded-2xl bg-[#f0e5f3]">
+              <img src={getRoomPhotoUrl(photo.path)} alt={photo.alt} className="size-full object-cover" />
+              <button type="button" onClick={() => onDeletePhoto(photo)} aria-label="Eliminar foto agregada" className="absolute right-2 top-2 grid size-8 place-items-center rounded-full bg-black/60 text-white opacity-0 transition group-hover:opacity-100 focus:opacity-100">
+                <Trash2 size={15} />
+              </button>
+            </div>
+          ))}
+          {!photos.length && <p className="col-span-full rounded-2xl border border-dashed border-[#e8deeb] p-8 text-center text-sm text-[#817586]">Aún no hay fotos adicionales. Las fotos originales del proyecto siguen visibles en la galería pública.</p>}
+        </div>
+        <div className="mt-6 rounded-2xl border border-[#ead8ef] bg-[#fbf7fc] p-4">
+          <p className="text-sm font-semibold text-[#493950]">Agregar más fotos</p>
+          <p className="mt-1 text-xs text-[#817586]">Selecciona una imagen para añadirla sin reemplazar las fotos existentes.</p>
+          <div className="mt-4 flex flex-wrap items-center gap-3">
+            <label className="inline-flex cursor-pointer items-center gap-2 rounded-full border border-[#d8c3df] bg-white px-4 py-2.5 text-xs font-semibold text-[#693879] hover:bg-[#f8f2fa]">
+              <ImagePlus size={16} /> Seleccionar foto
+              <input type="file" accept="image/*" className="sr-only" onChange={(event) => onFileChange(event.target.files?.[0])} />
+            </label>
+            {selectedFile && <span className="max-w-60 truncate text-xs text-[#817586]">{selectedFile.name}</span>}
+            <button type="button" disabled={!selectedFile || busy} onClick={onUpload} className="rounded-full bg-[#693879] px-4 py-2.5 text-xs font-semibold text-white disabled:opacity-40">
+              {busy ? 'Agregando…' : 'Agregar a la galería'}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 function RoomManagementCard({
   room,
   photos,
   selectedFile,
   busy,
   onEdit,
+  onManagePhotos,
   onToggle,
   onFileChange,
   onUpload,
@@ -1203,6 +1419,7 @@ function RoomManagementCard({
   selectedFile?: File
   busy: boolean
   onEdit: () => void
+  onManagePhotos: () => void
   onToggle: () => void
   onFileChange: (file?: File) => void
   onUpload: () => void
@@ -1223,9 +1440,14 @@ function RoomManagementCard({
             {room.modes.map((mode) => mode === 'stay' ? 'Estadía' : 'Día').join(' · ')} · Hasta {room.capacity_max} personas
           </p>
         </div>
-        <button type="button" onClick={onEdit} className="rounded-full border border-[#e8deeb] px-3.5 py-2 text-xs font-semibold text-[#693879] hover:bg-[#f8f2fa]">
-          Editar
-        </button>
+        <div className="flex gap-2">
+          <button type="button" onClick={onManagePhotos} className="rounded-full border border-[#e8deeb] px-3.5 py-2 text-xs font-semibold text-[#693879] hover:bg-[#f8f2fa]">
+            Galer&iacute;a
+          </button>
+          <button type="button" onClick={onEdit} className="rounded-full border border-[#e8deeb] px-3.5 py-2 text-xs font-semibold text-[#693879] hover:bg-[#f8f2fa]">
+            Editar
+          </button>
+        </div>
       </div>
       <div className="flex gap-2 overflow-x-auto px-5 pb-3">
         {photos.map((photo) => (
@@ -1241,12 +1463,12 @@ function RoomManagementCard({
       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#f1eaf2] px-5 py-4">
         <div className="flex items-center gap-2">
           <label className="inline-flex cursor-pointer items-center gap-2 rounded-full border border-[#e8deeb] px-3 py-2 text-xs font-semibold text-[#693879]">
-            <ImagePlus size={15} /> Elegir foto
+            <ImagePlus size={15} /> Agregar m&aacute;s fotos
             <input type="file" accept="image/*" className="sr-only" onChange={(event) => onFileChange(event.target.files?.[0])} />
           </label>
           {selectedFile && <span className="max-w-36 truncate text-xs text-[#817586]">{selectedFile.name}</span>}
           <button type="button" disabled={!selectedFile || busy} onClick={onUpload} className="rounded-full bg-[#693879] px-3.5 py-2 text-xs font-semibold text-white disabled:opacity-40">
-            Subir
+            Agregar a la galer&iacute;a
           </button>
         </div>
         <button type="button" onClick={onToggle} className="text-xs font-semibold text-[#85525a]">
@@ -1254,6 +1476,68 @@ function RoomManagementCard({
         </button>
       </div>
     </article>
+  )
+}
+
+function AvailabilityOverview({
+  rooms,
+  reservations,
+  blocks,
+}: {
+  rooms: Room[]
+  reservations: Reservation[]
+  blocks: { id: string; room_id: string; start_date: string; end_date: string; mode: BookingMode; reason: string }[]
+}) {
+  const start = todayDate()
+  const days = Array.from({ length: 14 }, (_, index) => {
+    const date = new Date(`${start}T12:00:00Z`)
+    date.setUTCDate(date.getUTCDate() + index)
+    return date.toISOString().slice(0, 10)
+  })
+  const dateLabel = (date: string) => new Intl.DateTimeFormat('es-BO', { weekday: 'short', day: 'numeric', timeZone: 'UTC' }).format(new Date(`${date}T12:00:00Z`))
+  const overlaps = (date: string, startDate: string, endDate: string, mode: BookingMode) => date >= startDate && date < (mode === 'day' ? addOneDay(endDate) : endDate)
+
+  function cell(roomId: string, date: string) {
+    const roomReservation = reservations.find((reservation) => reservation.room_id === roomId && reservation.status !== 'cancelled' && overlaps(date, reservation.start_date, reservation.end_date, reservation.mode))
+    if (roomReservation?.status === 'confirmed') return { label: 'Ocupado', className: 'bg-[#d96d5a] text-white' }
+    if (roomReservation?.status === 'pending') return { label: 'Pendiente', className: 'bg-[#e7ad58] text-[#4d3518]' }
+    const blocked = blocks.some((block) => block.room_id === roomId && overlaps(date, block.start_date, block.end_date, block.mode))
+    if (blocked) return { label: 'Bloqueado', className: 'bg-[#697386] text-white' }
+    return { label: 'Disponible', className: 'bg-[#d9f0e7] text-[#34705c]' }
+  }
+
+  return (
+    <section className="mt-7 overflow-hidden rounded-2xl border border-[#eee5f0] bg-white p-5 sm:p-6">
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <p className="text-xs font-bold uppercase tracking-[0.15em] text-[#a267ac]">Vista rápida</p>
+          <h2 className="mt-1 text-lg font-semibold text-[#34263b]">Disponibilidad por ambiente</h2>
+          <p className="mt-1 text-sm text-[#8b7d90]">Próximos 14 días. Revisa fechas ocupadas sin entrar a cada solicitud.</p>
+        </div>
+        <div className="flex flex-wrap gap-2 text-[11px] font-semibold text-[#817586]">
+          <span className="inline-flex items-center gap-1.5"><i className="size-2 rounded-full bg-[#d96d5a]" /> Ocupado</span>
+          <span className="inline-flex items-center gap-1.5"><i className="size-2 rounded-full bg-[#e7ad58]" /> Pendiente</span>
+          <span className="inline-flex items-center gap-1.5"><i className="size-2 rounded-full bg-[#697386]" /> Bloqueado</span>
+        </div>
+      </div>
+      <div className="mt-5 overflow-x-auto pb-1">
+        <div className="min-w-[850px]">
+          <div className="grid grid-cols-[170px_repeat(14,minmax(42px,1fr))] gap-1">
+            <span className="px-2 py-2 text-xs font-semibold text-[#817586]">Ambiente</span>
+            {days.map((date) => <span key={date} className="px-1 py-2 text-center text-[10px] font-semibold capitalize text-[#817586]">{dateLabel(date)}</span>)}
+            {rooms.map((room) => (
+              <Fragment key={room.id}>
+                <span className="flex items-center rounded-lg bg-[#fbf7fc] px-3 py-2 text-xs font-semibold text-[#493950]">{room.name}</span>
+                {days.map((date) => {
+                  const status = cell(room.id, date)
+                  return <span key={`${room.id}-${date}`} title={`${room.name}: ${status.label}`} className={`flex min-h-9 items-center justify-center rounded-lg px-1 text-[9px] font-bold ${status.className}`}>{status.label === 'Disponible' ? 'Libre' : status.label}</span>
+                })}
+              </Fragment>
+            ))}
+          </div>
+        </div>
+      </div>
+    </section>
   )
 }
 
